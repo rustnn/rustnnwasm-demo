@@ -27,11 +27,11 @@ tensors and call `dispatch` from JavaScript. See `../rustnn/docs/integration/web
               │ load(options)                     forward(inputs) │ { last_hidden_state }
               ▼                                                   │
 ┌──────────────────────── rustnn-provider.js (RustnnInferenceProvider) ──────────────┐
-│  load: fetch model.webnn, manifest.json, model.weights                             │
-│        (tarekziade/all-MiniLM-L6-v2-webnn) and create an MLContext                 │
+│  load: fetch model.webnn and model.safetensors from ./models/minilm/               │
+│        and create an MLContext                                                    │
 │  forward: pad each row to 128 tokens, writeTensor, dispatch, readTensor, unpad     │
 └─────────────┬───────────────────────────────────────────────────▲──────────────────┘
-              │ loadWebnnModel(context, text, manifest, weights)  │ MLGraph
+              │ loadWebnnModel(context, text, weights, narrow)    │ MLGraph
               ▼                                                   │
 ┌──────────────────────── rustnn (wasm, pkg/ from src/lib.rs) ───────────────────────┐
 │  parse .webnn ─► inline weights ─► GraphInfo ─► narrow int64 to int32 if needed    │
@@ -44,6 +44,12 @@ tensors and call `dispatch` from JavaScript. See `../rustnn/docs/integration/web
 ```
 
 ## Build and run
+
+Place the converted MiniLM pair in `models/minilm/model.webnn` and
+`models/minilm/model.safetensors` (gitignored). Use the [legacy migration recipe](https://github.com/rustnn/webnn-graph/blob/main/docs/external-weights.md#legacy-migration)
+with the [original files](https://huggingface.co/tarekziade/all-MiniLM-L6-v2-webnn/tree/83ad8ec87090052bd4b234f99350d8e81fbef45d).
+The tokenizer, configuration and ONNX baseline still come from `Xenova/all-MiniLM-L6-v2`.
+The playground needs no model download.
 
 ```bash
 cd rustnnwasm-demo
@@ -79,9 +85,6 @@ open -na "Google Chrome" --args --user-data-dir=/tmp/chrome-webnn \
 
 ## Notes
 
-- The `.webnn` text parser depends on `pest`, which pulls in `stacker` and `psm`. `psm`'s
-  assembly does not build for wasm32 with Apple's clang, so `src/lib.rs` provides the one symbol
-  `stacker` uses there (`rust_psm_stack_pointer`).
 - Chrome on macOS accepts only `float32`, `float16` and `int32` inputs and has no int64
   constants. `loadWebnnModel` narrows int64 to int32 when `opSupportLimits()` lacks int64; the
   provider then writes `Int32Array` inputs.
@@ -94,6 +97,9 @@ open -na "Google Chrome" --args --user-data-dir=/tmp/chrome-webnn \
   page has no weights file.
 
 ## Publishing to GitHub Pages
+
+The publishing script excludes local models. Before deploying the embeddings page, set
+`artifactModelId` and `revision` to a Hub revision containing the verified graph and SafeTensors pair.
 
 ```bash
 wasm-pack build --target web --release --no-typescript --no-pack

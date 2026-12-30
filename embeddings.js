@@ -1,5 +1,7 @@
-import { pipeline } from "@huggingface/transformers";
+import { env, pipeline } from "@huggingface/transformers";
 import { RustnnInferenceProvider } from "./rustnn-provider.js";
+
+env.allowLocalModels = true;
 
 const MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 
