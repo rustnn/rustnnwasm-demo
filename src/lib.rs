@@ -5,12 +5,11 @@
 //! dispatch stay in JavaScript, because rustnn does not wire them for the browser backend yet.
 
 use rustnn::backends::webnn::api_generated::{MlContext, MlGraph};
+use rustnn::loader::load_graph_from_text;
 use rustnn::operator_enums::MLOperandDataType;
 use rustnn::{DataType, GraphInfo, OperandKind, Operation};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
-use webnn_graph::ast::{ConstInit, GraphJson};
-use webnn_graph::weights::WeightsManifest;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,40 +24,6 @@ struct GraphSummary {
     operations: Vec<String>,
     inputs: Vec<TensorInfo>,
     outputs: Vec<TensorInfo>,
-}
-
-fn parse_json(text: &str) -> Result<GraphJson, JsError> {
-    let sanitized = rustnn::loader::sanitize_webnn_identifiers(text);
-    webnn_graph::parser::parse_wg_text(&sanitized)
-        .map_err(|e| JsError::new(&format!("parse error: {e}")))
-}
-
-fn parse(text: &str) -> Result<GraphInfo, JsError> {
-    Ok(rustnn::webnn_json::from_graph_json_owned(parse_json(text)?)?)
-}
-
-/// Inlines every `@weights("key")` constant from an in-memory weights file, the way
-/// `rustnn::loader` does from disk.
-fn resolve_weights(graph: &mut GraphJson, manifest: &str, weights: &[u8]) -> Result<(), JsError> {
-    let manifest: WeightsManifest = serde_json::from_str(manifest)
-        .map_err(|e| JsError::new(&format!("manifest.json: {e}")))?;
-    for (name, decl) in graph.consts.iter_mut() {
-        let ConstInit::Weights { r#ref } = &decl.init else {
-            continue;
-        };
-        let entry = manifest
-            .tensors
-            .get(r#ref)
-            .ok_or_else(|| JsError::new(&format!("constant {name}: no manifest entry {ref:?}")))?;
-        let start = entry.byte_offset as usize;
-        let bytes = weights
-            .get(start..start + entry.byte_length as usize)
-            .ok_or_else(|| JsError::new(&format!("constant {name}: out of the weights file")))?;
-        decl.init = ConstInit::InlineBytes {
-            bytes: bytes.to_vec(),
-        };
-    }
-    Ok(())
 }
 
 fn narrow_data_type(data_type: &mut MLOperandDataType) {
@@ -110,7 +75,10 @@ fn tensors(graph: &GraphInfo, kind: OperandKind) -> Vec<TensorInfo> {
             let operand = &graph.operands[id as usize];
             TensorInfo {
                 // Same fallback as the converters use for unnamed operands.
-                name: operand.name.clone().unwrap_or_else(|| format!("operand_{id}")),
+                name: operand
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| format!("operand_{id}")),
                 data_type: serde_json::to_value(operand.descriptor.data_type).unwrap(),
                 shape: operand.descriptor.static_or_max_shape(),
             }
@@ -152,45 +120,33 @@ pub fn start() {
 /// Parses `.webnn` text and returns its operations, inputs and outputs.
 #[wasm_bindgen(js_name = inspectGraph)]
 pub fn inspect_graph(text: &str) -> Result<JsValue, JsError> {
-    Ok(serde_wasm_bindgen::to_value(&summarize(&parse(text)?))?)
+    let graph_info = load_graph_from_text(text, None)?;
+    Ok(serde_wasm_bindgen::to_value(&summarize(&graph_info))?)
 }
 
 /// Parses `.webnn` text and builds it on `context`; resolves to `{ graph, summary }`.
 #[wasm_bindgen(js_name = buildGraph)]
 pub async fn build_graph(context: MlContext, text: String) -> Result<JsValue, JsError> {
-    let graph_info = parse(&text)?;
+    let graph_info = load_graph_from_text(&text, None)?;
     let graph = rustnn::converters::webnn::convert_async(&context, &graph_info).await?;
     built(graph, &graph_info)
 }
 
-/// Builds a model published as `model.webnn`, `manifest.json` and `model.weights` on `context`;
+/// Builds a model from `model.webnn` and `model.safetensors` on `context`;
 /// resolves to `{ graph, summary }`. With `narrow_int64`, int64 inputs, outputs and constants
 /// become int32 and `summary` reports the narrowed types.
 #[wasm_bindgen(js_name = loadWebnnModel)]
 pub async fn load_webnn_model(
     context: MlContext,
     text: String,
-    manifest: String,
     weights: Vec<u8>,
     narrow_int64_types: bool,
 ) -> Result<JsValue, JsError> {
-    let mut graph_json = parse_json(&text)?;
-    resolve_weights(&mut graph_json, &manifest, &weights)?;
+    let mut graph_info = load_graph_from_text(&text, Some(&weights))?;
     drop(weights);
-    let mut graph_info = rustnn::webnn_json::from_graph_json_owned(graph_json)?;
     if narrow_int64_types {
         narrow_int64(&mut graph_info);
     }
     let graph = rustnn::converters::webnn::convert_async(&context, &graph_info).await?;
     built(graph, &graph_info)
-}
-
-/// `pest` (the `.webnn` text parser) pulls in `stacker`, whose `psm` dependency implements this
-/// symbol in assembly that Apple's clang cannot compile for wasm32. On wasm32 `stacker` never
-/// learns the stack limit, so it never switches stacks and only asks for the current stack
-/// pointer; the address of a local in the shadow stack is that value.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_psm_stack_pointer() -> *mut u8 {
-    let marker = 0u8;
-    std::hint::black_box(&marker as *const u8 as *mut u8)
 }

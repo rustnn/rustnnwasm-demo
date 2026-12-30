@@ -2,14 +2,14 @@
 //
 // It follows the pluggable-provider contract of huggingface/transformers.js#1732: Transformers.js
 // keeps tokenization, configs, hub access and pooling; `load()` fetches a WebNN graph
-// (`model.webnn`, `manifest.json`, `model.weights`) through the host's cache-aware
+// (`model.webnn` and `model.safetensors`) through the host's cache-aware
 // `getModelFile()`, rustnn (wasm) builds it with `MLGraphBuilder`, and `forward()` runs it with
 // WebNN tensors and `dispatch`.
 
 import { Tensor } from "@huggingface/transformers";
 import init, { loadWebnnModel } from "./pkg/rustnn_webnn_browser_demo.js";
 
-const MODEL_FILES = ["model.webnn", "manifest.json", "model.weights"];
+const MODEL_FILES = ["model.webnn", "model.safetensors"];
 
 let wasmReady;
 
@@ -37,14 +37,14 @@ export class RustnnInferenceProvider {
   /**
    * @param {object} [options]
    * @param {string} [options.modelId] Hub repository for config and tokenizer.
-   * @param {string} [options.artifactModelId] Hub repository holding the WebNN graph files.
+   * @param {string} [options.artifactModelId] Local directory or Hub repository holding the WebNN graph files.
    * @param {string} [options.revision] Revision of `artifactModelId`.
    * @param {MLContextOptions} [options.contextOptions] Passed to `navigator.ml.createContext`.
    * @param {(stage: string) => void} [options.onStage] Progress messages for the page.
    */
   constructor({
     modelId = "Xenova/all-MiniLM-L6-v2",
-    artifactModelId = "tarekziade/all-MiniLM-L6-v2-webnn",
+    artifactModelId = "./models/minilm",
     revision = "main",
     contextOptions = { accelerated: true },
     onStage = () => {},
@@ -96,7 +96,10 @@ export class RustnnInferenceProvider {
 
     this.onStage("Downloading WebNN graph and weights");
     const fileOptions = artifactOptions(options, this.revision);
-    const [graphBytes, manifestBytes, weights] = await Promise.all(
+    // Forward progress without letting Transformers.js retain completed downloads on its callback.
+    const progress = fileOptions.progress_callback;
+    if (progress) fileOptions.progress_callback = (event) => progress(event);
+    let [graphBytes, weights] = await Promise.all(
       MODEL_FILES.map((file) => options.getModelFile(this.artifactModelId, file, fileOptions)),
     );
     const decoder = new TextDecoder();
@@ -107,13 +110,16 @@ export class RustnnInferenceProvider {
 
     this.onStage("rustnn is building the graph");
     const t0 = performance.now();
-    const { graph, summary } = await loadWebnnModel(
+    const pendingModel = loadWebnnModel(
       context,
       decoder.decode(graphBytes),
-      decoder.decode(manifestBytes),
       weights,
       narrowInt64,
     );
+    // wasm-bindgen copies both inputs synchronously, before returning the promise.
+    graphBytes = null;
+    weights = null;
+    const { graph, summary } = await pendingModel;
     const buildMs = performance.now() - t0;
 
     const [output] = summary.outputs;
