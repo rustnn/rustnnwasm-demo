@@ -45,8 +45,11 @@ tensors and call `dispatch` from JavaScript. See `../rustnn/docs/integration/web
 
 ## Build and run
 
+Check out RustNN's `fkrall/cleanup/safetensors-only` branch in `../rustnn` so both crates
+use the same revision of `webnn-graph`.
+
 Place the converted MiniLM pair in `models/minilm/model.webnn` and
-`models/minilm/model.safetensors` (gitignored). Use the [legacy migration recipe](https://github.com/rustnn/webnn-graph/blob/main/docs/external-weights.md#legacy-migration)
+`models/minilm/model.safetensors` (gitignored). Use the [legacy migration recipe](https://github.com/rustnn/webnn-graph/blob/6b65e1cb77ac837d360d4fbedc5e0e26f97c71ef/docs/external-weights.md#legacy-migration)
 with the [original files](https://huggingface.co/tarekziade/all-MiniLM-L6-v2-webnn/tree/83ad8ec87090052bd4b234f99350d8e81fbef45d).
 The tokenizer, configuration and ONNX baseline still come from `Xenova/all-MiniLM-L6-v2`.
 The playground needs no model download.
