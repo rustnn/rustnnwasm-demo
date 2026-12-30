@@ -11,6 +11,10 @@ pages:
 - `playground.html`, **graph playground**: edit a `.webnn` graph; rustnn parses it and builds it
   through the browser's `MLGraphBuilder`, and the page runs it.
 
+Both pages call `rustnn::loader::load_graph_from_text`. The playground uses inline constants.
+The embeddings demo supplies the downloaded SafeTensors bytes and releases the WASM archive
+buffer before building the graph.
+
 rustnn does not wire tensors and dispatch for the browser backend yet, so both pages create
 tensors and call `dispatch` from JavaScript. See `../rustnn/docs/integration/webnn-browser.md`.
 
@@ -45,8 +49,8 @@ tensors and call `dispatch` from JavaScript. See `../rustnn/docs/integration/web
 
 ## Build and run
 
-Check out RustNN's `fkrall/cleanup/safetensors-only` branch in `../rustnn` so both crates
-use the same revision of `webnn-graph`.
+Use a checkout of RustNN with `loader::load_graph_from_text` in `../rustnn`
+(`fkrall/cleanup/load-graph-from-text` until merged).
 
 Place the converted MiniLM pair in `models/minilm/model.webnn` and
 `models/minilm/model.safetensors` (gitignored). Use the [legacy migration recipe](https://github.com/rustnn/webnn-graph/blob/6b65e1cb77ac837d360d4fbedc5e0e26f97c71ef/docs/external-weights.md#legacy-migration)

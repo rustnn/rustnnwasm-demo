@@ -96,7 +96,10 @@ export class RustnnInferenceProvider {
 
     this.onStage("Downloading WebNN graph and weights");
     const fileOptions = artifactOptions(options, this.revision);
-    const [graphBytes, weights] = await Promise.all(
+    // Forward progress without letting Transformers.js retain completed downloads on its callback.
+    const progress = fileOptions.progress_callback;
+    if (progress) fileOptions.progress_callback = (event) => progress(event);
+    let [graphBytes, weights] = await Promise.all(
       MODEL_FILES.map((file) => options.getModelFile(this.artifactModelId, file, fileOptions)),
     );
     const decoder = new TextDecoder();
@@ -107,12 +110,16 @@ export class RustnnInferenceProvider {
 
     this.onStage("rustnn is building the graph");
     const t0 = performance.now();
-    const { graph, summary } = await loadWebnnModel(
+    const pendingModel = loadWebnnModel(
       context,
       decoder.decode(graphBytes),
       weights,
       narrowInt64,
     );
+    // wasm-bindgen copies both inputs synchronously, before returning the promise.
+    graphBytes = null;
+    weights = null;
+    const { graph, summary } = await pendingModel;
     const buildMs = performance.now() - t0;
 
     const [output] = summary.outputs;
