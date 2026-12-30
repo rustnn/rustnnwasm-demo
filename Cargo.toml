@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rustnn = { path = "../rustnn", default-features = false, features = ["webnn-runtime"] }
-webnn-graph = { git = "https://github.com/rustnn/webnn-graph.git", rev = "6b65e1cb77ac837d360d4fbedc5e0e26f97c71ef" }
+webnn-graph = { git = "https://github.com/rustnn/webnn-graph.git", branch = "fkrall/cleanup/safetensors-only" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde-wasm-bindgen = "0.6"
